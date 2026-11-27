@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Üretilen dosyalar (setup/setup_models.sh oluşturur)
+models/
+
+# Loglar (klasör kalsın, içerik girmesin)
+logs/*
+!logs/.gitkeep
+
+# Editör / sistem
+.vscode/
+.idea/
+.DS_Store
