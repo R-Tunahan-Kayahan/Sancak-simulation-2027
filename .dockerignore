@@ -1,0 +1,7 @@
+.git
+.venv
+logs
+models
+__pycache__
+*.pyc
+*.bak
