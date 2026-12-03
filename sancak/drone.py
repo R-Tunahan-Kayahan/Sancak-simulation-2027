@@ -39,7 +39,7 @@ class Drone:
         self.frame_off = (0.0, 0.0)  # SITL home farkını ortak çerçeveye indirger
 
     # ------------------------------------------------------------ bağlantı
-    def connect(self, timeout=1500):
+    def connect(self, timeout=5000):
         t0 = time.time()
         while time.time() - t0 < timeout:
             try:
