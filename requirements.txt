@@ -1,2 +1,8 @@
 pymavlink>=2.4.41
 pygame>=2.5      # opsiyonel: USB kumanda / joystick için
+
+# ArduPilot sim_vehicle.py için gerekli (eksikse SITL başlamaz)
+pexpect
+future
+empy==3.3.4
+MAVProxy
