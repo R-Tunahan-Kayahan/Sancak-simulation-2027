@@ -21,8 +21,13 @@ class DroneAgent(threading.Thread):
         self.drone = drone
         self.swarm = swarm
         self.cur_off = None            # gövde çerçevesinde anlık slot ofseti (x, y, z)
+        self.slot = None               # dinamik atanmış formasyon slotu (0 tabanlı)
         self._t = time.monotonic()
         self._run = True
+        self._key = None               # (formasyon, slot): değişince "slota oturdu" bildirimi beklenir
+        self._pending_settle = False
+        self._last_log = 0.0
+        self._last_pos = None
 
     def stop(self):
         self._run = False
@@ -37,14 +42,20 @@ class DroneAgent(threading.Thread):
                 except Exception:
                     log.exception("%s adım hatası", self.drone.name)
             else:
+                if self.cur_off is not None:
+                    self._key, self._pending_settle, self._last_pos = None, False, None
                 self.cur_off = None
+                self.slot = None
             time.sleep(dt)
 
     # -------------------------------------------------------------
     def desired_offset(self, st):
         """Formasyon slotu + pitch/roll eğimi (Z katkısı, KTR 5.4)."""
         idx = st.active.index(self.drone.id)
-        dx, dy = get_formation(st.formation).offsets(len(st.active), st.spacing)[idx]
+        # slot sabit sıra değil: Swarm.assign_slots() en yakın slotu dinamik atar
+        slot = st.slots[idx] if len(st.slots) == len(st.active) else idx
+        self.slot = slot
+        dx, dy = get_formation(st.formation).offsets(len(st.active), st.spacing)[slot]
         dz = -dy * math.sin(st.roll) + dx * math.sin(st.pitch)
         return dx * math.cos(st.pitch), dy * math.cos(st.roll), dz
 
@@ -71,3 +82,23 @@ class DroneAgent(threading.Thread):
                   if d.id != self.drone.id and d.id in st.active]
         fn, fe, fa = apf.repulsion((px, py, pz), others)
         self.drone.goto(tn + fn, te + fe, ta + fa, st.yaw)
+        self._report(st, now, (px, py, pz), (tn, te, ta))
+
+    def _report(self, st, now, pos, target):
+        """İHA'nın kendi paneline: slota oturma + periyodik konum/hız bilgisi."""
+        n = len(st.active)
+        key = (st.formation, self.slot)
+        if key != self._key:
+            self._key, self._pending_settle = key, True
+        err = math.dist(pos, target)
+        if self._pending_settle and err < config.SETTLE_DIST:
+            self._pending_settle = False
+            self.drone.event(f"slot {self.slot + 1}/{n}'e oturdu ({get_formation(st.formation).label})", "ok")
+        if now - self._last_log >= config.POS_LOG_S:
+            v = 0.0
+            if self._last_pos is not None:
+                v = math.dist(pos[:2], self._last_pos[:2]) / max(now - self._last_log, 1e-3)
+            self._last_log, self._last_pos = now, pos
+            self.drone.event(
+                f"konum N {pos[0]:6.1f} E {pos[1]:6.1f} irt {pos[2]:4.1f} m | hız {v:3.1f} m/s | "
+                f"hedefe {err:4.1f} m | slot {self.slot + 1}", "pos")

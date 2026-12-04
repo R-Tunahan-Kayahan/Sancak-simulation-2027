@@ -10,15 +10,23 @@ düğmesi, canlı log penceresi) verilir; terminalde komut yazmaya gerek kalmaz.
 
 - 3 İHA, **ArduPilot SITL** + **Gazebo Harmonic**, tek tuşla eş zamanlı kalkış / iniş
 - **3 formasyon**, her biri ayrı dosyada: Çizgi, V, Ok Başı (herhangi bir İHA sayısına ölçeklenir)
-- **Sürü Hareket Modu**: formasyon korunarak ileri/geri, sağ/sol, yüksel/alçal, yaw (formasyon rotasyonu)
-- **Manevra Modu**: sürü merkezi sabit, formasyon toplu olarak pitch / roll / yaw yapar
-- **Tek tuş manevralar**: pitch, roll, yaw
+- **Sürü Hareket Modu**: yalnızca hareket — formasyon korunarak ileri/geri, sağ/sol, yüksel/alçal, yön (yaw);
+  bu modda manevra yapılamaz
+- **Manevra Modu**: yalnızca manevra — sürü merkezi ve irtifası sabit, formasyon toplu olarak pitch / roll / yaw yapar;
+  bu modda ileri/geri, sağ/sol, yüksel/alçal yapılamaz
+- **Tek tuş manevralar** (Manevra Modunda): pitch, roll, yaw
+- **İniş = RTL**: sürü kalkıştaki başlangıç formasyonuna ve kalkış noktasına döner, her İHA kendi kalkış
+  noktasına RTL ile iner
 - Klavye ve **USB kumanda / joystick** desteği (pygame)
 - **Yapay Potansiyel Alan (APF)** ile İHA'lar arası çarpışmadan kaçınma
 - Her İHA kendi formasyon slotunu ve setpoint'ini bağımsız hesaplar (dağıtık yaklaşım)
+- **Dinamik slot ataması**: formasyon değişince İHA'lar sabit sıraya göre değil, **anlık konumlarına göre**
+  en yakın slota geçer (toplam yol en kısa, yollar çaprazlanmaz; Macar algoritması)
+- **İHA başına log panelleri**: log penceresinin altında Drone 1 / 2 / 3 için ayrı kısa paneller
+  (bağlandı, GPS, arm/disarm, mod, slot, periyodik konum/hız)
 - **Otomatik port temizliği**: Başlat'a basınca eski SITL/Gazebo süreçleri ve portu tutan Docker konteynerleri
   kendiliğinden kapatılır, program kapanınca da her şey toplanır (elle `pkill` gerekmez)
-- Tkinter arayüz: Başlat/Durdur, canlı renkli log, İHA durumu, yazı boyutu ayarı
+- Tkinter arayüz: Başlat/Durdur, canlı renkli log, İHA başına log panelleri, İHA durumu, yazı boyutu ayarı
 
 ## Gereksinimler
 
@@ -138,7 +146,8 @@ pip install -r requirements.txt
 
 ### 7) Model kopyalarını üretin
 
-Her İHA'nın Gazebo ile ayrı bir haberleşme portu olması gerekir. Bu script üç ayrı model üretir (`models/` altına):
+Her İHA'nın Gazebo ile ayrı bir haberleşme portu olması gerekir. Bu script üç ayrı model üretir (`models/` altına).
+*(Atlarsanız `main.py` ilk **Başlat**'ta modelleri kendisi üretir.)*
 
 ```bash
 bash setup/setup_models.sh
@@ -147,10 +156,29 @@ bash setup/setup_models.sh
 Çıktıda üç farklı port görmelisiniz:
 
 ```
-iris_1 -> fdm_port_in=9002
-iris_2 -> fdm_port_in=9012
-iris_3 -> fdm_port_in=9022
+iris_1 -> fdm_port_in=9002, kamera topic=/drone1/camera
+iris_2 -> fdm_port_in=9012, kamera topic=/drone2/camera
+iris_3 -> fdm_port_in=9022, kamera topic=/drone3/camera
 ```
+
+### İHA görünümü ve alt kamera
+
+Modeller `sancak/sim/model_builder.py` ile üretilir. Temel model ardupilot_gazebo'daki **orijinal Iris**'tir:
+gövde ve pervane şekli (mesh'ler), kütle, motorlar ve ArduPilot eklentisi **aynen** korunur. Yalnızca üç şey değişir:
+
+- **Bacaklar:** Iris'in ince dikme bacakları yerine yana açılan 4 karbon bacak + köpük kaplı 2 kızak
+- **Kamera:** gövde altında sarı sönümleyici plaka, gimbal ve kamera (öne bakar, ~20° aşağı eğik)
+- **Pervane renkleri:** öndeki iki pervane **turuncu**, arkadaki iki pervane **siyah**
+
+Kamera çalışan bir Gazebo sensörüdür (640×480, 15 Hz). Görüntüyü izlemek için Gazebo'da sağ üstteki
+⋮ menüsünden **Image Display** eklentisini açıp topic olarak `/drone1/camera` (ya da drone2 / drone3) seçin.
+Terminalden: `gz topic -l | grep camera`
+
+Görünümü değiştirmek için `model_builder.py` içindeki renkleri/ölçüleri düzenleyin ve `STYLE_VERSION`
+değerini artırın; bir sonraki **Başlat**'ta modeller otomatik yeniden üretilir.
+
+> Makine yavaşsa (RTF düşükse) kamerayı kapatmak için `camera_sensor(...)` satırını
+> `restyle_frame()` içinden silin ya da `update_rate` değerini düşürün.
 
 ---
 
@@ -190,18 +218,18 @@ Program kapanırken (pencere, Ctrl+C ya da terminalin kapanması) başlattığı
 
 | Tuş | İşlev |
 |---|---|
-| **T** / **L** | Kalkış / İniş |
+| **T** / **L** | Kalkış / İniş (RTL: başlangıç formasyonuna dönüp kalkış noktasına iner) |
 | **W / S** | İleri / geri *(Manevra Modunda: pitch)* |
 | **A / D** | Sol / sağ *(Manevra Modunda: roll)* |
-| **R / F** | Yüksel / alçal |
-| **Q / E** | Yaw — formasyon rotasyonu |
+| **R / F** | Yüksel / alçal *(yalnızca Sürü Hareket Modunda)* |
+| **Q / E** | Yaw — yön / formasyon rotasyonu |
 | **1 / 2 / 3** | Çizgi / V / Ok Başı formasyonu |
-| **M** | Sürü Hareket Modu ↔ Manevra Modu |
-| **Z / X / C** | Tek tuş pitch / roll / yaw manevrası |
+| **M** | Sürü Hareket Modu (yalnızca hareket) ↔ Manevra Modu (yalnızca manevra) |
+| **Z / X / C** | Tek tuş pitch / roll / yaw manevrası *(yalnızca Manevra Modunda)* |
 | **Space** | Dur (manevrayı iptal et, hover) |
 
 Tuşlar, arayüz penceresi odaktayken çalışır (pencereye bir kez tıklayın). İrtifa kutusuna değer yazıp **Git**
-diyerek formasyon bozulmadan irtifa değiştirebilirsiniz (3–30 m).
+diyerek formasyon bozulmadan irtifa değiştirebilirsiniz (3–30 m, yalnızca Sürü Hareket Modunda).
 
 > **Not:** **Pitch**, Çizgi formasyonunda görünmez (İHA'lar pitch ekseni üzerinde yan yana dizilidir).
 > Pitch'i görmek için önce **V** veya **Ok Başı** formasyonunu seçin. Roll her formasyonda görünür.
@@ -246,14 +274,15 @@ Hepsi [`sancak/config.py`](sancak/config.py) içindedir:
 ```
 main.py                     arayüzü açar
 requirements.txt
-setup/setup_models.sh       3 İHA modelini üretir
+setup/setup_models.sh       3 İHA modelini üretir (sancak/sim/model_builder.py'yi çağırır)
 params/sancak_swarm.parm    SITL için quadcopter (X) çerçeve parametreleri
 worlds/sancak_suru.sdf      Gazebo Harmonic dünyası (3 İHA + kırmızı/mavi pad)
 sancak/
   config.py                 tüm ayarlar
   gui/app.py                Tkinter arayüz
   swarm.py                  ortak sürü durumu + tek-kumanda hareket döngüsü
-  agent.py                  her İHA'nın kendi slot / APF / setpoint hesabı
+  agent.py                  her İHA'nın kendi slot / APF / setpoint hesabı + kendi panel logları
+  assign.py                 dinamik slot ataması (Macar algoritması, toplam yol minimizasyonu)
   drone.py                  pymavlink ile tek İHA arayüzü
   apf.py                    çarpışmadan kaçınma
   geo.py                    koordinat dönüşümleri
@@ -261,8 +290,24 @@ sancak/
   commands/                 takeoff · land · formation · altitude · pitch · roll · yaw · mode · hover
   input/                    keyboard.py · joystick.py
   sim/launcher.py           Gazebo + SITL başlat/durdur, otomatik port temizliği
-tests/test_logic.py         donanımsız mantık testi
+  sim/model_builder.py      İHA modellerini üretir (Iris + kızaklı bacak, alt kamera, pervane renkleri)
+tests/test_logic.py         donanımsız mantık testi (formasyon, geo, dinamik atama, sürü)
 ```
+
+### Dinamik slot ataması
+
+Formasyon tuşuna (1/2/3) basılınca `Swarm.set_formation()` her İHA'nın o anki konumunu sürü gövde
+çerçevesine çevirir, yeni formasyonun slotlarıyla arasındaki mesafeleri hesaplar ve **toplam yolu
+en kısa yapan** eşleştirmeyi seçer. Örneğin Çizgi → V geçişinde ortadaki İHA, V'nin ucuna (lider
+slotuna) en yakın olduğu için oraya geçer; uçtaki İHA'lar sürünün öbür tarafına koşmaz. Aynı atama
+kalkışta da yapılır. Log'da seçilen atama ve sabit sıraya göre kazanılan yol yazılır:
+
+```
+Formasyon V atama: drone1->slot 2, drone2->slot 1, drone3->slot 3  (toplam yol 12.1 m; sabit sıra olsaydı 16.2 m)
+```
+
+Slot sayısı ile İHA sayısı hep eşittir; algoritma herhangi bir N için çalışır (`sancak/assign.py`).
+Eşit maliyetli durumda önceki atama korunur, yani aynı formasyona tekrar basmak İHA'ları yer değiştirmez.
 
 ### Yeni formasyon eklemek
 
@@ -281,8 +326,17 @@ tests/test_logic.py         donanımsız mantık testi
 - `swarm.py` sürünün ortak referansını (merkez, yön, eğim, formasyon) kumanda girdisine göre ilerletir.
 - `agent.py` her İHA için ayrı bir iş parçacığıdır: referanstan kendi formasyon slotunu hesaplar, APF itmesini
   ekler ve kendi setpoint'ini ArduPilot'a (GUIDED modu) gönderir.
+- Formasyon değişiminde `swarm.py` slotları İHA'lara dinamik dağıtır (`assign.py`); ajanlar sadece kendilerine
+  atanan slotu (`state.slots`) kullanır.
 - Roll/pitch, formasyon ofsetlerine Z (yükseklik) katkısı olarak uygulanır; böylece sürü merkezi sabit kalırken
   formasyon rijit bir kanat gibi eğilir.
+
+## İHA log panelleri
+
+Sağdaki ana logun altında her İHA için ayrı bir panel vardır; başlıktaki çip İHA'nın durumunu
+(`ARM · GUIDED` gibi) gösterir. Panelde şunlar akar: bağlandı, GPS fix, arm'a hazır, ARM/DISARM, mod değişimi,
+kalkış komutu/irtifa, hangi slota geçiyor / oturdu, SITL uyarıları ve 3 sn'de bir konum (N/E/irtifa), hız, hedefe
+kalan mesafe. Aynı kayıtlar `logs/drones.log` dosyasına da yazılır. **Temizle** ve **A+/A−** panelleri de etkiler.
 
 ## Mantık testi
 

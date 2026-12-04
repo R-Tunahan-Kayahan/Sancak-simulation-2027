@@ -1,3 +1,5 @@
 # SANCAK sürü simülasyonu: quadcopter X çerçevesi (Iris)
 FRAME_CLASS 1
 FRAME_TYPE 1
+# İniş (L) = RTL: RTL_ALT (cm) mevcut irtifadan düşük olduğundan İHA tırmanmadan, mevcut irtifada eve döner
+RTL_ALT 100

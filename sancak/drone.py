@@ -5,6 +5,7 @@ MAVROS yerine doğrudan pymavlink + TCP kullanılır: KTR 6.1.2'de anlatılan
 """
 import logging
 import math
+import queue
 import threading
 import time
 
@@ -13,6 +14,8 @@ from pymavlink import mavutil
 from . import config, geo
 
 log = logging.getLogger("sancak.drone")
+dlog = logging.getLogger("sancak.dronelog")
+_FIX = {0: "yok", 1: "yok", 2: "2D", 3: "3D", 4: "DGPS", 5: "RTK float", 6: "RTK fixed"}
 
 # SET_POSITION_TARGET: konum + yaw kullan, hız/ivme/yaw_rate yok say
 _MASK_POS_YAW = 0b0000_1001_1111_1000
@@ -37,6 +40,12 @@ class Drone:
         self.armed = False
         self.mode = "?"
         self.frame_off = (0.0, 0.0)  # SITL home farkını ortak çerçeveye indirger
+        self.events = queue.SimpleQueue()   # (zaman, metin, etiket): GUI'deki İHA paneli bunu okur
+
+    def event(self, text, tag="info"):
+        """İHA'ya özel olay günlüğü (bağlantı, arm, mod, konum, slot...)."""
+        self.events.put((time.strftime("%H:%M:%S"), text, tag))
+        dlog.info("[%s] %s", self.name, text)
 
     # ------------------------------------------------------------ bağlantı
     def connect(self, timeout=120):
@@ -56,6 +65,7 @@ class Drone:
             self._cmd(511, msg_id, int(1e6 / hz))
         threading.Thread(target=self._reader, daemon=True).start()
         log.info("%s bağlandı (sysid=%d, port=%d)", self.name, self.conn.target_system, self.port)
+        self.event(f"bağlandı (sysid={self.conn.target_system}, tcp:{self.port})", "ok")
 
     def close(self):
         self._stop.set()
@@ -69,21 +79,39 @@ class Drone:
             if m is None or m.get_srcSystem() != self.conn.target_system:
                 continue
             t = m.get_type()
-            if t == "GLOBAL_POSITION_INT":
-                self._raw_ne = geo.latlon_to_ned(m.lat / 1e7, m.lon / 1e7)
-                self._alt = m.relative_alt / 1000.0
-                self.has_fix = m.lat != 0
-            elif t == "SYS_STATUS":
-                self.ready = bool(m.onboard_control_sensors_health & _PREARM_BIT)
-            elif t == "GPS_RAW_INT":
-                self.gps_fix = m.fix_type
-            elif t == "STATUSTEXT":
-                log.info("[%s] %s", self.name, m.text)
-            elif t == "ATTITUDE":
-                self._yaw = m.yaw
-            elif t == "HEARTBEAT":
-                self.armed = bool(m.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
-                self.mode = self.conn.flightmode
+            try:
+                self._handle(t, m)
+            except Exception:
+                log.exception("%s mesaj işleme hatası (%s)", self.name, t)
+
+    def _handle(self, t, m):
+        if t == "GLOBAL_POSITION_INT":
+            self._raw_ne = geo.latlon_to_ned(m.lat / 1e7, m.lon / 1e7)
+            self._alt = m.relative_alt / 1000.0
+            self.has_fix = m.lat != 0
+        elif t == "SYS_STATUS":
+            ready = bool(m.onboard_control_sensors_health & _PREARM_BIT)
+            if ready != self.ready:
+                self.event("ön-arm kontrolleri geçti, arm'a hazır" if ready
+                           else "ön-arm kontrolleri geçmiyor", "ok" if ready else "warn")
+            self.ready = ready
+        elif t == "GPS_RAW_INT":
+            if m.fix_type != self.gps_fix:
+                self.event(f"GPS fix: {_FIX.get(m.fix_type, m.fix_type)} ({m.satellites_visible} uydu)")
+            self.gps_fix = m.fix_type
+        elif t == "STATUSTEXT":
+            log.info("[%s] %s", self.name, m.text)
+            self.event(f"SITL: {m.text}", "warn" if m.severity <= 4 else "info")
+        elif t == "ATTITUDE":
+            self._yaw = m.yaw
+        elif t == "HEARTBEAT":
+            armed = bool(m.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
+            mode = self.conn.flightmode
+            if armed != self.armed:
+                self.event("ARM oldu" if armed else "DISARM oldu", "ok")
+            if mode != self.mode:
+                self.event(f"mod: {mode}", "cmd")
+            self.armed, self.mode = armed, mode
 
     def _cmd(self, command, *p):
         p = list(p) + [0] * (7 - len(p))
@@ -125,6 +153,7 @@ class Drone:
 
     # ------------------------------------------------------------ komutlar
     def set_mode(self, name: str):
+        self.event(f"{name} moduna geçiş isteniyor", "cmd")
         mid = self.conn.mode_mapping()[name]
         with self._send_lock:
             self.conn.set_mode(mid)
@@ -136,18 +165,22 @@ class Drone:
             if self.armed:
                 return True
             if time.time() - last > 2:
+                if last == 0:
+                    self.event("ARM komutu gönderiliyor", "cmd")
                 self._cmd(400, 1)               # ARM
                 last = time.time()
             time.sleep(0.2)
         return False
 
     def takeoff(self, alt):
+        self.event(f"kalkış komutu -> {alt:.0f} m", "cmd")
         self._cmd(22, 0, 0, 0, 0, 0, 0, alt)    # NAV_TAKEOFF
 
     def wait_altitude(self, alt, timeout=60):
         t0 = time.time()
         while time.time() - t0 < timeout:
             if self._alt >= alt * 0.93:
+                self.event(f"kalkış irtifasına ulaştı ({self._alt:.1f} m)", "ok")
                 return True
             time.sleep(0.2)
         return False

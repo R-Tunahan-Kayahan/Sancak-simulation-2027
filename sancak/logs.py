@@ -17,4 +17,11 @@ def setup_logging(q=None):
     h = logging.handlers.QueueHandler(q) if q is not None else logging.StreamHandler()
     h.setFormatter(fmt)
     root.addHandler(h)
+    # İHA başına olay günlüğü: ana log akışına karışmaz, logs/drones.log dosyasına yazılır
+    dl = logging.getLogger("sancak.dronelog")
+    dl.propagate = False
+    dl.setLevel(logging.INFO)
+    dfh = logging.FileHandler(config.LOG_DIR / "drones.log", encoding="utf-8")
+    dfh.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%H:%M:%S"))
+    dl.addHandler(dfh)
     return root

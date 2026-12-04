@@ -183,8 +183,11 @@ class App:
         ttk.Button(top, text="A+", width=4, command=lambda: self._font(+1)).pack(side="right", padx=4)
         ttk.Button(top, text="A−", width=4, command=lambda: self._font(-1)).pack(side="right")
 
-        box = ttk.Frame(right)
-        box.pack(fill="both", expand=True)
+        pane = ttk.PanedWindow(right, orient="vertical")
+        pane.pack(fill="both", expand=True)
+
+        box = ttk.Frame(pane)
+        pane.add(box, weight=3)
         self.text = tk.Text(box, bg=LOG_BG, fg=FG, insertbackground=FG, relief="flat", bd=0,
                             padx=12, pady=10, font=(MONO, self.log_size), state="disabled",
                             wrap="word", spacing1=2, spacing3=2, highlightthickness=1,
@@ -193,24 +196,78 @@ class App:
         self.text.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.text.pack(side="left", fill="both", expand=True)
-        self.text.tag_configure("time", foreground="#b4b0a7")
-        self.text.tag_configure("info", foreground="#4a5060")
-        self.text.tag_configure("ok", foreground="#2f8f5b")
-        self.text.tag_configure("drone", foreground="#3a7ca5")
-        self.text.tag_configure("cmd", foreground="#7a5fb5")
-        self.text.tag_configure("warn", foreground="#b9770e")
-        self.text.tag_configure("err", foreground="#c0392b", font=(MONO, self.log_size, "bold"))
+        self._tags(self.text)
+
+        # --- İHA başına kısa log panelleri (Drone 1 / 2 / 3)
+        dwrap = ttk.Frame(pane)
+        pane.add(dwrap, weight=2)
+        dwrap.rowconfigure(0, weight=1)
+        self.dpanels = []
+        for i in range(config.NUM_DRONES):
+            dwrap.columnconfigure(i, weight=1, uniform="drone")
+            card = ttk.Frame(dwrap, style="Card.TFrame", padding=(8, 6, 8, 8))
+            card.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 4, 0), pady=(8, 0))
+            hdr = ttk.Frame(card, style="Card.TFrame")
+            hdr.pack(fill="x", pady=(0, 4))
+            ttk.Label(hdr, text=f"Drone {i + 1}", style="Sec.TLabel").pack(side="left")
+            chip = tk.Label(hdr, text="● bağlı değil", bg=PANEL, fg=DIM, font=(UI, 9))
+            chip.pack(side="right")
+            tb = ttk.Frame(card, style="Card.TFrame")
+            tb.pack(fill="both", expand=True)
+            t = tk.Text(tb, bg=LOG_BG, fg=FG, relief="flat", bd=0, padx=6, pady=4, width=10, height=7,
+                        font=(MONO, self.log_size - 2), state="disabled", wrap="word",
+                        spacing1=1, spacing3=1, highlightthickness=1,
+                        highlightbackground=BORDER, highlightcolor=BORDER)
+            tsb = ttk.Scrollbar(tb, command=t.yview)
+            t.configure(yscrollcommand=tsb.set)
+            tsb.pack(side="right", fill="y")
+            t.pack(side="left", fill="both", expand=True)
+            self._tags(t)
+            self.dpanels.append((t, chip))
 
     # ------------------------------------------------------------------ log
+    def _tags(self, w):
+        w.tag_configure("time", foreground="#b4b0a7")
+        w.tag_configure("info", foreground="#4a5060")
+        w.tag_configure("ok", foreground="#2f8f5b")
+        w.tag_configure("drone", foreground="#3a7ca5")
+        w.tag_configure("cmd", foreground="#7a5fb5")
+        w.tag_configure("pos", foreground="#7d8392")
+        w.tag_configure("warn", foreground="#b9770e")
+        w.tag_configure("err", foreground="#c0392b", font=(MONO, self.log_size, "bold"))
+
     def _font(self, d):
         self.log_size = max(8, min(26, self.log_size + d))
         self.text.configure(font=(MONO, self.log_size))
         self.text.tag_configure("err", font=(MONO, self.log_size, "bold"))
+        for t, _ in self.dpanels:
+            t.configure(font=(MONO, self.log_size - 2))
+            t.tag_configure("err", font=(MONO, self.log_size - 2, "bold"))
 
     def _clear_log(self):
-        self.text.configure(state="normal")
-        self.text.delete("1.0", "end")
-        self.text.configure(state="disabled")
+        for w in [self.text] + [t for t, _ in self.dpanels]:
+            w.configure(state="normal")
+            w.delete("1.0", "end")
+            w.configure(state="disabled")
+
+    def _dwrite(self, i, stamp, text, tag):
+        t = self.dpanels[i][0]
+        t.configure(state="normal")
+        t.insert("end", stamp + " ", "time")
+        t.insert("end", text + "\n", tag)
+        if int(t.index("end-1c").split(".")[0]) > 400:      # panel şişmesin
+            t.delete("1.0", "60.0")
+        t.see("end")
+        t.configure(state="disabled")
+
+    def _poll_drone_logs(self):
+        for i, d in enumerate(self.drones[:len(self.dpanels)]):
+            try:
+                for _ in range(100):
+                    stamp, text, tag = d.events.get_nowait()
+                    self._dwrite(i, stamp, text, tag)
+            except queue.Empty:
+                pass
 
     def _write(self, rec):
         msg = rec.getMessage().replace("[sancak.", "[")
@@ -309,9 +366,18 @@ class App:
                 self._write(self.log_q.get_nowait())
         except queue.Empty:
             pass
+        self._poll_drone_logs()
         self.root.after(100, self._poll_logs)
 
     def _poll_status(self):
+        for i, d in enumerate(self.drones[:len(self.dpanels)]):
+            chip = self.dpanels[i][1]
+            if d.conn is None:
+                chip.configure(text="● bağlı değil", fg=DIM)
+            elif d.armed:
+                chip.configure(text=f"● ARM · {d.mode}", fg=GREEN)
+            else:
+                chip.configure(text=f"● DISARM · {d.mode}", fg=AMBER if d.ready else DIM)
         for d, lbl in zip(self.drones, self.status):
             n, e, a = d.pos()
             lbl.configure(
@@ -321,6 +387,8 @@ class App:
         if self.swarm:
             s = self.swarm.snapshot()
             self.mode_lbl.configure(text=f"Mod: {s.mode}   Form: {s.formation}")
+            if self.form_var.get() != s.formation:      # klavye (1/2/3) ile değişince radyo düğmesi de güncellensin
+                self.form_var.set(s.formation)
             self.att_lbl.configure(
                 text=f"yaw {s.yaw / config.DEG % 360:4.0f}°  pitch {s.pitch / config.DEG:4.0f}°  "
                      f"roll {s.roll / config.DEG:4.0f}°  alt {s.alt:4.1f} m")

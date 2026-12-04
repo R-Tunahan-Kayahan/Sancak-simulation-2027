@@ -1,4 +1,7 @@
-"""Formasyon değiştirme (Çizgi / V / Ok Başı). Slot yumuşatması ajanlarda yapılır."""
+"""Formasyon değiştirme (Çizgi / V / Ok Başı).
+
+Slotlar sabit değildir: swarm.set_formation() her İHA'yı anlık konumuna göre en uygun (toplam yolu
+en kısa) slota dinamik olarak atar. Slot yumuşatması ajanlarda yapılır."""
 import logging
 
 from ..formations import FORMATIONS
@@ -11,5 +14,5 @@ def run(swarm, name="line"):
     if name not in FORMATIONS:
         log.error("Bilinmeyen formasyon: %s", name)
         return
-    swarm.update(formation=name)
+    swarm.set_formation(name)
     log.info("Formasyon -> %s", FORMATIONS[name].label)

@@ -45,6 +45,9 @@ TILT_RATE_DEG = 20.0           # derece/s
 MANEUVER_YAW_RATE_DEG = 45.0   # tek tuş yaw manevrası hızı
 OFFSET_EASE_SPEED = 3.0        # m/s - formasyon geçişinde slot yumuşatma
 
+SETTLE_DIST = 1.0              # m - hedef slota bu kadar yaklaşınca "oturdu" sayılır
+POS_LOG_S = 3.0                # s - İHA panelinde periyodik konum bilgisi aralığı
+
 CONTROL_HZ = 20                # sürü referans döngüsü
 AGENT_HZ = 10                  # her İHA'nın kendi hedef döngüsü
 

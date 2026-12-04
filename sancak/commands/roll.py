@@ -12,6 +12,8 @@ def run(swarm):
     if not swarm.snapshot().flying:
         log.warning("Önce kalkış yapın")
         return
+    if not swarm.require_mode("MANEUVER", "Roll manevrası"):
+        return
     a, r = config.MAX_TILT_DEG * config.DEG, config.TILT_RATE_DEG * config.DEG
     log.info("ROLL manevrası: +%.0f° / -%.0f°", config.MAX_TILT_DEG, config.MAX_TILT_DEG)
     for target in (a, -a, 0.0):

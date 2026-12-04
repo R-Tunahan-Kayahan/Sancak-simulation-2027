@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from .. import config
+from . import model_builder
 
 log = logging.getLogger("sancak.sim")
 
@@ -240,9 +241,14 @@ class SimLauncher:
             err.append(f"libArduPilotPlugin.so yok: {config.ARDUPILOT_GAZEBO_DIR}/build")
         if not config.PARAM_FILE.exists():
             err.append(f"Parametre dosyası yok: {config.PARAM_FILE}")
-        for i in range(1, config.NUM_DRONES + 1):
-            if not (config.MODELS_DIR / f"iris_{i}").exists():
-                err.append(f"models/iris_{i} yok -> bash setup/setup_models.sh çalıştırın")
+        if not model_builder.models_up_to_date(config.MODELS_DIR, config.NUM_DRONES):
+            # Modeller yoksa ya da eski (iris) görünümdeyse SANCAK görünümüyle otomatik üret
+            try:
+                model_builder.build(config.ARDUPILOT_GAZEBO_DIR, config.MODELS_DIR,
+                                    config.NUM_DRONES, log=log.info)
+                log.info("İHA modelleri SANCAK görünümüyle üretildi (models/).")
+            except Exception as e:  # noqa: BLE001
+                err.append(f"Modeller üretilemedi: {e} -> bash setup/setup_models.sh çalıştırın")
         return err
 
     def _env(self):

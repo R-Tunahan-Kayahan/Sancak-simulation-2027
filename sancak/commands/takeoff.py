@@ -38,6 +38,11 @@ def run(swarm, alt=config.TAKEOFF_ALT):
         return
     pos = [d.pos() for d in drones]
     swarm.update(cn=sum(p[0] for p in pos) / len(pos), ce=sum(p[1] for p in pos) / len(pos),
-                 alt=alt, yaw=0.0, roll=0.0, pitch=0.0, flying=True,
-                 active=tuple(d.id for d in drones))
+                 alt=alt, yaw=0.0, roll=0.0, pitch=0.0, flying=False,
+                 active=tuple(d.id for d in drones), slots=())
+    swarm.assign_slots()                # her İHA kalkış konumuna en yakın slota
+    s = swarm.snapshot()
+    swarm.home = {"cn": s.cn, "ce": s.ce, "alt": s.alt, "yaw": s.yaw,
+                  "formation": s.formation, "slots": s.slots, "active": s.active}
+    swarm.update(flying=True)
     log.info("Kalkış tamam. Sürü formasyona giriyor: %s", swarm.snapshot().formation)

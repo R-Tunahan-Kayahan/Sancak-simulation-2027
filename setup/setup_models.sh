@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-# ardupilot_gazebo'daki iris_with_ardupilot modelinden 3 kopya üretir (her biri ayrı FDM portu).
-# Kopyalar proje içindeki models/ klasörüne yazılır.
+# ardupilot_gazebo'daki iris_with_ardupilot + iris_with_standoffs modellerinden 3 SANCAK İHA modeli üretir
+# (her biri ayrı FDM portu, kendi kamera topic'i). Fizik orijinalle aynıdır; yalnızca görünüm değişir:
+# karbon gövde, önde turuncu / arkada siyah pervaneler, kızaklı bacaklar ve gövde altında kamera.
+# Kopyalar proje içindeki models/ klasörüne yazılır. (main.py, modeller yoksa bunu kendisi de yapar.)
 set -e
-GZ_DIR="${ARDUPILOT_GAZEBO_DIR:-$HOME/ardupilot_gazebo}"
-SRC="$GZ_DIR/models/iris_with_ardupilot"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-[ -d "$SRC" ] || { echo "Bulunamadı: $SRC (ARDUPILOT_GAZEBO_DIR ayarlayın)"; exit 1; }
-mkdir -p "$HERE/models"
-for i in 1 2 3; do
-  DST="$HERE/models/iris_$i"
-  PORT=$((9002 + 10 * (i - 1)))
-  rm -rf "$DST"; cp -r "$SRC" "$DST"
-  sed -i "s#<fdm_port_in>[0-9]*</fdm_port_in>#<fdm_port_in>$PORT</fdm_port_in>#" "$DST/model.sdf"
-  sed -i "0,/<name>[^<]*<\/name>/s//<name>iris_$i<\/name>/" "$DST/model.config"
-  echo "iris_$i -> fdm_port_in=$PORT"
-done
+cd "$HERE"
+python3 -m sancak.sim.model_builder "${1:-3}"
 grep -n "fdm_port_in" "$HERE"/models/iris_*/model.sdf
-echo "Tamam."

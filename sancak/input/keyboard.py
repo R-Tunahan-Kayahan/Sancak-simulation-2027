@@ -3,11 +3,11 @@
 Basılı tutulan (sürekli) tuşlar -> tek kumanda girdisi, tüm sürüye uygulanır:
   W/S  ileri/geri   (Manevra Modunda: pitch)
   A/D  sol/sağ      (Manevra Modunda: roll)
-  R/F  yüksel/alçal
-  Q/E  yaw sol/sağ  (formasyon rotasyonu)
+  R/F  yüksel/alçal (yalnızca Sürü Hareket Modunda)
+  Q/E  yaw sol/sağ  (Hareket Modunda: yön, Manevra Modunda: formasyon rotasyonu)
 Tek basışlık komutlar:
-  T kalkış   L iniş   1 çizgi   2 V   3 ok başı   M mod değiştir
-  Z pitch manevrası   X roll manevrası   C yaw manevrası   SPACE dur
+  T kalkış   L iniş (RTL)   1 çizgi   2 V   3 ok başı   M mod değiştir
+  Z pitch / X roll / C yaw manevrası (yalnızca Manevra Modunda)   SPACE dur
 """
 from .. import commands
 

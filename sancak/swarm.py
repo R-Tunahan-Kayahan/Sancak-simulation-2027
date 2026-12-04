@@ -5,8 +5,10 @@ durumu kumanda girdisine göre ilerletir; her İHA'nın DroneAgent'ı bunu okuyu
 kendi hedefini hesaplar.
 
 Modlar (şartname 3.5):
-  MOVE     Sürü Hareket Modu : formasyon korunarak ileri/geri, sağ/sol, yukarı/aşağı, yaw
-  MANEUVER Manevra Modu      : merkez SABİT; formasyon toplu eğilir (pitch/roll) / döner (yaw)
+  MOVE     Sürü Hareket Modu : YALNIZCA hareket — formasyon korunarak ileri/geri, sağ/sol,
+                               yukarı/aşağı, yön (yaw). Pitch/roll/yaw manevraları yapılamaz.
+  MANEUVER Manevra Modu      : YALNIZCA manevra — merkez ve irtifa SABİT; formasyon toplu eğilir
+                               (pitch/roll) / döner (yaw). İleri/geri, sağ/sol, yüksel/alçal yok.
 """
 import logging
 import math
@@ -14,8 +16,9 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 
-from . import config
+from . import assign, config, geo
 from .agent import DroneAgent
+from .formations import get_formation
 
 log = logging.getLogger("sancak.swarm")
 
@@ -33,6 +36,7 @@ class SwarmState:
     mode: str = "MOVE"
     flying: bool = False
     active: tuple = ()
+    slots: tuple = ()               # slots[k]: active[k] İHA'sının formasyondaki slot indeksi (dinamik atama)
 
 
 @dataclass
@@ -59,6 +63,15 @@ class Swarm:
         self.abort = threading.Event()
         self.agents = []
         self._running = False
+        self.home = None                        # kalkış anındaki durum (iniş/RTL buraya döner)
+
+    def require_mode(self, mode, what):
+        """Komut yalnızca belirtilen modda çalışır; değilse uyarır ve False döner."""
+        if self.snapshot().mode == mode:
+            return True
+        name = "Manevra Modunda" if mode == "MANEUVER" else "Sürü Hareket Modunda"
+        log.warning("%s yalnızca %s yapılabilir. Mod değiştirmek için M'ye basın.", what, name)
+        return False
 
     # ---------------------------------------------------------- durum erişimi
     def snapshot(self) -> SwarmState:
@@ -69,6 +82,45 @@ class Swarm:
         with self._lock:
             for k, v in kw.items():
                 setattr(self._state, k, v)
+
+    # ---------------------------------------------------------- dinamik slot atama
+    def assign_slots(self, formation=None, announce=True):
+        """Formasyon slotlarını İHA'lara, anlık konuma göre toplam yol en kısa olacak şekilde dağıtır.
+
+        Sabit sıra (drone1 -> slot 1 ...) yerine her İHA'ya en yakın boş slot düşer; böylece
+        formasyon geçişinde İHA'lar birbirinin yolunu kesmez / gereksiz uzağa gitmez.
+        """
+        s = self.snapshot()
+        name = formation or s.formation
+        n = len(s.active)
+        if n == 0:
+            return
+        by_id = {d.id: d for d in self.drones}
+        cur = []
+        for did in s.active:
+            px, py, _ = by_id[did].pos()
+            cur.append(geo.ned_to_body(px - s.cn, py - s.ce, s.yaw))
+        fm = get_formation(name)
+        targets = fm.offsets(n, s.spacing)
+        prev = list(s.slots) if len(s.slots) == n else None
+        res = assign.assign_slots(cur, targets, prev)
+        self.update(slots=tuple(res))
+        if announce:
+            fixed = list(range(n))
+            d_new = assign.total_distance(cur, targets, res)
+            d_old = assign.total_distance(cur, targets, fixed)
+            parts = ", ".join(f"{by_id[did].name}->slot {res[k] + 1}" for k, did in enumerate(s.active))
+            log.info("Formasyon %s atama: %s  (toplam yol %.1f m; sabit sıra olsaydı %.1f m)",
+                     fm.label, parts, d_new, d_old)
+            for k, did in enumerate(s.active):
+                by_id[did].event(f"{fm.label} formasyonu: slot {res[k] + 1}/{n}'e geçiyor", "cmd")
+
+    def set_formation(self, name):
+        """Formasyonu değiştirir; havadaysa slotları dinamik olarak yeniden dağıtır."""
+        s = self.snapshot()
+        if s.flying:
+            self.assign_slots(name)     # önce atama, sonra formasyon: ajan tutarsız slot görmesin
+        self.update(formation=name)
 
     def set_inputs(self, fwd=0.0, right=0.0, up=0.0, yaw=0.0):
         c = lambda v: max(-1.0, min(1.0, v))
@@ -98,16 +150,16 @@ class Swarm:
             with self._lock:
                 s, i = self._state, self.inputs
                 if s.flying and not self.scripted:
-                    s.alt = min(max(s.alt + i.up * config.CLIMB_SPEED * dt,
-                                    config.ALT_MIN), config.ALT_MAX)
                     s.yaw += i.yaw * config.YAW_RATE_DEG * config.DEG * dt
                     if s.mode == "MOVE":
+                        s.alt = min(max(s.alt + i.up * config.CLIMB_SPEED * dt,
+                                        config.ALT_MIN), config.ALT_MAX)
                         v = config.MOVE_SPEED * dt
                         s.cn += (i.fwd * math.cos(s.yaw) - i.right * math.sin(s.yaw)) * v
                         s.ce += (i.fwd * math.sin(s.yaw) + i.right * math.cos(s.yaw)) * v
                         s.pitch = _approach(s.pitch, 0.0, tilt_step)
                         s.roll = _approach(s.roll, 0.0, tilt_step)
-                    else:  # MANEUVER: merkez sabit, formasyon eğilir
+                    else:  # MANEUVER: merkez ve irtifa sabit, formasyon eğilir
                         s.pitch = _approach(s.pitch, i.fwd * max_tilt, tilt_step)
                         s.roll = _approach(s.roll, i.right * max_tilt, tilt_step)
             time.sleep(dt)
