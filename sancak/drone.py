@@ -48,7 +48,7 @@ class Drone:
         dlog.info("[%s] %s", self.name, text)
 
     # ------------------------------------------------------------ bağlantı
-    def connect(self, timeout=120):
+    def connect(self, timeout=5000):
         t0 = time.time()
         while time.time() - t0 < timeout:
             try:
