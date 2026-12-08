@@ -1,0 +1,20 @@
+services:
+  vision:
+    build: .
+    image: sancak-gorev:latest
+    container_name: sancak-gorev
+    network_mode: host          # ROS 2 / DDS ve MAVROS icin (Linux'ta calisir)
+    stdin_open: true
+    tty: true
+    command: sleep infinity     # konteyner acik kalir, terminalleri 'exec' ile acariz
+    environment:
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
+      - FCU_URL=${FCU_URL:-udp://127.0.0.1:14550@14555}
+    volumes:
+      # Mehmet'in repo klasoru konteynerde /ws/drone_vision_final olarak gorunur
+      - ${VISION_REPO:-../mehmet-repo}:/ws/drone_vision_final
+    # Seri port (gercek ucus kontrolcusu bilgisayara bagliysa) icin:
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0
+    # group_add:
+    #   - dialout

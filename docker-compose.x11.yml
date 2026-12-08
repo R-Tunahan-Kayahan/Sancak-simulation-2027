@@ -1,0 +1,11 @@
+# Sadece pencere acan araclar icin (ornek: tools/live_detect.py, cv2.imshow).
+# Kullanim: docker compose -f docker-compose.yml -f docker-compose.x11.yml up -d
+# Once host'ta: xhost +local:docker   (isin bitince: xhost -local:docker)
+services:
+  vision:
+    ipc: host
+    environment:
+      - DISPLAY=${DISPLAY}
+      - QT_X11_NO_MITSHM=1
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
