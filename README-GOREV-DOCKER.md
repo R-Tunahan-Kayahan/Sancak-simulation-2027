@@ -27,6 +27,7 @@ Henüz test edilmedi:
 
 ```
 git clone https://github.com/mehmetemindemirr/drone_vision_final.git ~/mehmet-repo
+git clone -b gercekdunya-docker --single-branch https://github.com/R-Tunahan-Kayahan/Sancak-simulation-2027.git ~/sancak-gercekdunya
 cd ~/sancak-gercekdunya
 cp .env.example .env
 nano .env
