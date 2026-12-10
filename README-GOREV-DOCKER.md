@@ -80,11 +80,8 @@ docker compose down
 
 ## Bilinen sınırlar
 
-- Mehmet'in eski komutları ROS Humble kullanıyor, bu imaj Jazzy. Kodlar Jazzy'de yükleniyor,
-  ama uçuş akışı Jazzy'de uçtan uca denenmedi.
 - `yaw_v4.py` içindeki FCU_URL koda gömülü, `.env` değeri onu değiştirmez.
 - ROS 2 ağda multicast ile eşleşir. Telefon hotspot, sanal makine (NAT) ve bazı okul
   ağları bunu engelleyebilir.
 - Gerçek uçuş kontrolcüsü bilgisayara seri portla bağlanacaksa `docker-compose.yml`
   içinde `devices` ve `group_add: dialout` satırlarını aç.
-- 3 drone haberleşmesi bu imajda yok, sonraki aşama.
