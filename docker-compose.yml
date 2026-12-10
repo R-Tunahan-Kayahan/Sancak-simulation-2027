@@ -8,7 +8,7 @@ services:
     tty: true
     command: sleep infinity     # konteyner acik kalir, terminalleri 'exec' ile acariz
     environment:
-      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-1}
       - FCU_URL=${FCU_URL:-udp://127.0.0.1:14550@14555}
     volumes:
       # Mehmet'in repo klasoru konteynerde /ws/drone_vision_final olarak gorunur
